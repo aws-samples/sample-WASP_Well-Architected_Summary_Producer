@@ -9,8 +9,8 @@
 | Python | 3.10+ | `python3 --version` |
 | AWS CDK | 2.x | `npx cdk --version` |
 | AWS CLI | 2.x | `aws --version` |
-| Docker | — | `docker --version` |
-| AWS credentials | — | `aws sts get-caller-identity` |
+| Docker | Any | `docker --version` |
+| AWS credentials | N/A | `aws sts get-caller-identity` |
 
 You also need at least one workload in the [AWS Well-Architected Tool](https://console.aws.amazon.com/wellarchitected/).
 
@@ -18,7 +18,7 @@ You also need at least one workload in the [AWS Well-Architected Tool](https://c
 
 ## Deploy
 
-### Step 1 — Clone and build the frontend
+### Step 1: Clone and build the frontend
 
 ```bash
 git clone <repo-url>
@@ -26,14 +26,14 @@ cd sample-WASP_Well-Architected_Summary_Producer
 cd frontend && npm install && npm run build && cd ..
 ```
 
-### Step 2 — Deploy with AWS CDK
+### Step 2: Deploy with AWS CDK
 
 Docker must be running for AWS Lambda bundling.
 
 ```bash
 cd cdk
 npm install
-npx cdk bootstrap -c adminEmail=you@example.com   # First time only — sets up CDK in your account
+npx cdk bootstrap -c adminEmail=you@example.com   # First time only: sets up CDK in your account
 npx cdk deploy -c adminEmail=you@example.com
 ```
 
@@ -52,7 +52,7 @@ Replace `you@example.com` with the email address you want to use for the initial
 | Amazon DynamoDB Table | State persistence (KMS encrypted, PITR enabled) |
 | AWS KMS Key | Customer managed key for DynamoDB encryption |
 
-### Step 3 — Sign in
+### Step 3: Sign in
 
 1. Check your email for the temporary password from Amazon Cognito
 2. Visit the Amazon CloudFront URL from the AWS CDK output
@@ -95,9 +95,9 @@ WASP includes an optional AI Mode powered by Amazon Bedrock. Toggle it on via th
 
 ### Features
 
-- **Business Summary** — Generates an executive-friendly summary of the review's risk posture, critical findings, and remediation priorities. Generating also creates up to 20 best practice summaries on the Improvement Plan tab, prioritised by high risk findings first. These are cached — for example, if there are 25 items, the first run summarises 20, the second run summarises the remaining 5, and subsequent runs use the cache instantly. The first run may take up to 5 minutes. The business summary itself is also saved and loads automatically on return — click Regenerate to overwrite it with a fresh version.
-- **Q&A** — Ask follow-up questions with full context of the review
-- **Recommend Positions** — Eisenhower matrix positions are suggested based on the business summary. This feature requires a large, highly capable model to produce meaningful results. Smaller models will typically place all findings on a diagonal line rather than distributing them across all four quadrants. If the results look clustered or diagonal, try a larger model.
+- **Business Summary**: Generates an executive-friendly summary of the review's risk posture, critical findings, and remediation priorities. Generating also creates up to 20 best practice summaries on the Improvement Plan tab, prioritised by high risk findings first. These are cached. For example, if there are 25 items, the first run summarises 20, the second run summarises the remaining 5, and subsequent runs use the cache instantly. The first run may take up to 5 minutes. The business summary itself is also saved and loads automatically on return. Click Regenerate to overwrite it with a fresh version.
+- **Q&A**: Ask follow-up questions with full context of the review
+- **Recommend Positions**: Eisenhower matrix positions are suggested based on the business summary. This feature requires a large, highly capable model to produce meaningful results. Smaller models will typically place all findings on a diagonal line rather than distributing them across all four quadrants. If the results look clustered or diagonal, try a larger model.
 
 ### Supported Lenses
 
@@ -113,18 +113,25 @@ Other lenses may work but have not been fully validated. The tool will display f
 
 ### Async Operations
 
-Business summary generation and position recommendations run as async Lambda invocations (running up to 15 minutes). The frontend polls for completion automatically — you'll see a loading spinner until the result is ready.
+Business summary generation and position recommendations run as async Lambda invocations (running up to 15 minutes). The frontend polls for completion automatically, and you'll see a loading spinner until the result is ready.
 
 ### Model Selection
 
 The model dropdown shows only models that are compatible with WASP. The following are automatically filtered out:
 
-- **End-of-life/legacy models** — detected via the Bedrock API lifecycle status, plus a hardcoded list for models the API doesn't always flag correctly
-- **Non-text models** — image/video/audio generation and embedding models that don't support the Converse API
-- **Models requiring data retention opt-in** — some newer models require account-level `provider_data_share` configuration before use
-- **Cross-region models** — only foundation models available in the deployment region are shown. Cross-region inference profiles are not used; the model list is sourced directly from the Bedrock ListFoundationModels API which returns only models in the current region.
+- **End-of-life/legacy models**: detected via the Bedrock API lifecycle status, plus a hardcoded list for models the API doesn't always flag correctly
+- **Non-text models**: image/video/audio generation and embedding models that don't support the Converse API
+- **Models requiring data retention opt-in**: some newer models require account-level `provider_data_share` configuration before use
+- **Cross-region models**: by default, only foundation models available in the deployment region are shown. When a user turns on the "Cross-Region" toggle, the list also includes models that are only available through a geographic cross-region inference profile (for example `us.` or `eu.`). Requests to those models can be processed in other AWS Regions in the same geography. Global inference profiles are not used.
 
-If a model you expect to see is missing, it may be EOL, not enabled in your account's region, or require data retention opt-in.
+One model in the dropdown is labelled "(default)". It's selected when a user turns on AI Mode or changes the Cross-Region toggle, and it's the first of these that's available in the deployment region:
+
+- **Cross-Region off**: Claude Opus 5.5, Amazon Nova Pro, Amazon Nova Lite
+- **Cross-Region on**: Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.5
+
+To change the defaults, edit `DEFAULT_MODELS_IN_REGION` and `DEFAULT_MODELS_CROSS_REGION` in `backend/app.py`.
+
+If a model you expect to see is missing, try turning on the "Cross-Region" toggle. Otherwise, it may be EOL, not enabled in your account's region, or require data retention opt-in.
 
 ### Prompt Templates
 
@@ -172,7 +179,7 @@ aws sts get-caller-identity
 ### AI operations timing out
 
 - Business summary with 20+ findings can take 3-5 minutes
-- The async AWS Lambda has a 15-minute timeout — if it's failing, check CloudWatch logs for the async function (name in CDK outputs)
+- The async AWS Lambda has a 15-minute timeout. If it's failing, check CloudWatch logs for the async function (name in CDK outputs)
 - Ensure Amazon Bedrock model access is enabled in your account for the selected model
 
 ---
@@ -229,18 +236,28 @@ These estimates assume minimal single-user usage in us-east-1 as of July 2026. P
 
 ### Estimated Costs with AI Mode (Amazon Bedrock)
 
-Estimates based on on-demand [Claude Sonnet 4.5 pricing](https://aws.amazon.com/bedrock/pricing/) ($3.00 per 1M input tokens, $15.00 per 1M output tokens). Actual costs depend on number of findings, documentation page lengths, questions asked, and model selected.
+Estimates are based on the default model, Claude Opus 5.5, at the [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) on-demand regional price in us-east-1 ($4.40 per 1M input tokens, $22.00 per 1M output tokens). Bedrock charges the regional price for both in-region and geographic cross-region calls. Global cross-region pricing is 10% lower, but WASP doesn't use it. Actual costs depend on number of findings, documentation page lengths, questions asked, and model selected.
 
 | Service | Operation | Typical Tokens | Estimated Cost per Call |
 |---------|-----------|---------------|------------------------|
-| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Business Summary | ~8K input, ~2K output | ~$0.05 |
-| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Best Practice Summaries (20 items) | ~2K input × 20, ~400 output × 20 | ~$0.24 |
-| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Q&A (per question) | ~4K input, ~500 output | ~$0.02 |
-| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Recommend Positions | ~6K input, ~2K output | ~$0.05 |
+| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Business Summary | ~8K input, ~2K output | ~$0.08 |
+| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Best Practice Summaries (20 items) | ~2K input × 20, ~400 output × 20 | ~$0.35 |
+| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Q&A (per question) | ~4K input, ~500 output | ~$0.03 |
+| [Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) | Recommend Positions | ~6K input, ~2K output | ~$0.07 |
 
-A typical first-time review with all AI features costs approximately **$0.36 total**. Subsequent sessions use cached results at no additional cost unless you click "Regenerate".
+A typical first-time review with all AI features, including one Q&A question, costs approximately **$0.53 total** with Claude Opus 5.5. Subsequent sessions use cached results at no additional cost unless you click "Regenerate".
 
-**To minimise costs**: select a smaller model (e.g. Claude Haiku 4.5 at $1.00/$5.00 per 1M tokens, or Amazon Nova Lite) from the dropdown — reduces AI costs by 60-80%.
+The same review with other models (us-east-1 on-demand prices):
+
+| Model | Price per 1M tokens (input / output) | Typical First-Time Review |
+|-------|--------------------------------------|---------------------------|
+| Claude Opus 5.5 (default with Cross-Region on) | $4.40 / $22.00 | ~$0.53 |
+| Claude Sonnet 5.5 | $2.20 / $11.00 | ~$0.27 |
+| Claude Haiku 4.5 | $1.10 / $5.50 | ~$0.13 |
+| Amazon Nova Pro (default with Cross-Region off in us-east-1) | $0.80 / $3.20 | ~$0.09 |
+| Amazon Nova Lite | $0.06 / $0.24 | ~$0.01 |
+
+**To minimise costs**: select a smaller model from the dropdown, such as Claude Haiku 4.5 (about 75% less than Claude Opus 5.5) or Amazon Nova Lite. Recommend Positions gives the best results with a large model, so consider switching back to the default for that step.
 
 > **Tip**: Set a [billing alarm](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/monitor_estimated_charges_with_cloudwatch.html) in AWS to notify you if costs exceed expected amounts.
 

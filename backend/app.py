@@ -55,6 +55,48 @@ def init_aws_clients():
     table_name = os.environ.get('WASP_TABLE_NAME', 'wasp-prioritization')
     dynamodb_table = dynamodb.Table(table_name)
 
+# Models that rejected the temperature setting, remembered while this Lambda container is warm.
+_models_without_temperature = set()
+
+
+def _converse(**kwargs):
+    """Call Bedrock Converse, dropping temperature for models that reject it.
+
+    Some newer models (for example Claude Opus 4.7 and later, and Sonnet 5) reject
+    the temperature setting. The first time a model does, the call is retried
+    without it and the model is remembered, so later calls skip temperature.
+    """
+    model_id = kwargs.get('modelId')
+    config = kwargs.get('inferenceConfig') or {}
+    if 'temperature' not in config:
+        return bedrock_runtime.converse(**kwargs)
+    without_temperature = {**kwargs, 'inferenceConfig': {k: v for k, v in config.items() if k != 'temperature'}}
+    if model_id in _models_without_temperature:
+        return bedrock_runtime.converse(**without_temperature)
+    try:
+        return bedrock_runtime.converse(**kwargs)
+    except ClientError as e:
+        if 'temperature' not in str(e).lower():
+            raise
+        app.logger.info(f"{model_id} rejected temperature, retrying without it")
+        _models_without_temperature.add(model_id)
+        return bedrock_runtime.converse(**without_temperature)
+
+
+def _response_text(response):
+    """Return the text of a Converse reply.
+
+    The reply can contain several content blocks. Some models (for example
+    Claude Opus 5.5) put a reasoning block before the text, so the first block
+    isn't always text. Joins every text block, and fails with the stop reason
+    if the model returned no text at all.
+    """
+    blocks = response.get('output', {}).get('message', {}).get('content', [])
+    text = ''.join(b['text'] for b in blocks if 'text' in b)
+    if not text:
+        raise ValueError(f"Model returned no text (stopReason: {response.get('stopReason', 'unknown')})")
+    return text
+
 def require_auth(f):
     """Decorator for protected routes. Catches AWS credential errors and returns 401."""
     @wraps(f)
@@ -1003,12 +1045,12 @@ def _summarise_text(page_content, best_practice_title, pillar, risk, model_id):
                 page_content=page_content if isinstance(page_content, str) else str(page_content),
             )
 
-        response = bedrock_runtime.converse(
+        response = _converse(
             modelId=model_id,
             messages=[{'role': 'user', 'content': [{'text': prompt}]}],
             inferenceConfig={'maxTokens': 400, 'temperature': 0.2}
         )
-        return response['output']['message']['content'][0]['text']
+        return _response_text(response)
     except Exception as e:
         app.logger.warning(f"Failed to summarise '{best_practice_title}': {e}")
         return ''
@@ -1216,6 +1258,71 @@ def _build_findings_text(findings_summary, enriched_urls=None):
 
 
 
+# Preferred default models, most capable first. The first one available in the
+# model list is marked as the default, so which one users see depends on the
+# deployment region. Matched on the base model ID, so a geo inference profile
+# such as us.anthropic.claude-opus-5-5 counts as anthropic.claude-opus-5-5.
+DEFAULT_MODELS_IN_REGION = [
+    'anthropic.claude-opus-5-5',               # in-region only in eu-west-2
+    'amazon.nova-pro-v1:0',
+    'amazon.nova-lite-v1:0',
+]
+DEFAULT_MODELS_CROSS_REGION = [
+    'anthropic.claude-opus-5-5',
+    'anthropic.claude-opus-5',
+    'anthropic.claude-sonnet-5-5',
+]
+
+
+def _mark_default_model(models, cross_region):
+    """Set isDefault on the first preferred model that is in the list."""
+    def base_id(m):
+        return m['modelId'].split('.', 1)[1] if m['type'] == 'inference-profile' else m['modelId']
+    by_base_id = {base_id(m): m for m in models}
+    for preferred in (DEFAULT_MODELS_CROSS_REGION if cross_region else DEFAULT_MODELS_IN_REGION):
+        if preferred in by_base_id:
+            by_base_id[preferred]['isDefault'] = True
+            return
+
+
+def _list_cross_region_models(in_region_ids, is_excluded):
+    """Return models that are only reachable through a geographic inference profile.
+
+    Uses the system-defined profiles available from this region, skipping global
+    profiles and any model already available in-region. Each underlying model is
+    checked against the same lifecycle, modality and exclusion rules as in-region
+    models. Models whose details can't be found in this region are skipped.
+    """
+    foundation = {
+        m['modelId']: m
+        for m in bedrock.list_foundation_models(byOutputModality='TEXT').get('modelSummaries', [])
+    }
+    models = []
+    seen = set(in_region_ids)  # one entry per model, even if several geo profiles exist (e.g. apac. and jp.)
+    paginator = bedrock.get_paginator('list_inference_profiles')
+    for page in paginator.paginate(typeEquals='SYSTEM_DEFINED'):
+        for profile in page.get('inferenceProfileSummaries', []):
+            profile_id = profile.get('inferenceProfileId', '')
+            if profile.get('status') != 'ACTIVE' or profile_id.startswith('global.') or '.' not in profile_id:
+                continue
+            model_id = profile_id.split('.', 1)[1]
+            model = foundation.get(model_id)
+            if not model or model_id in seen or is_excluded(model_id):
+                continue
+            if model.get('modelLifecycle', {}).get('status') in ('LEGACY', 'EOL'):
+                continue
+            if 'TEXT' not in model.get('inputModalities', []):
+                continue
+            seen.add(model_id)
+            models.append({
+                'modelId': profile_id,
+                'modelName': model.get('modelName', model_id),
+                'providerName': model.get('providerName', 'Unknown'),
+                'type': 'inference-profile',
+            })
+    return models
+
+
 @app.route('/api/bedrock/models', methods=['GET'])
 @require_auth
 def list_bedrock_models():
@@ -1224,9 +1331,14 @@ def list_bedrock_models():
     Uses list_foundation_models to get models available in this region, filtered to
     text-capable models only. Excludes models that are end-of-life, non-text,
     or require data retention opt-in.
+
+    With ?crossRegion=true, also lists models that are only available through a
+    geographic cross-region inference profile (for example us. or eu.). Global
+    profiles are not used, so requests stay within the deployment's geography.
     """
     try:
         models = []
+        cross_region = request.args.get('crossRegion', 'false').lower() == 'true'
 
         excluded_models = [
             'claude-3-opus',
@@ -1236,13 +1348,14 @@ def list_bedrock_models():
             'claude-3-7-sonnet',
             'claude-sonnet-4-20250514',
             'claude-opus-4-1',
-            'claude-opus-5',
             'claude-v2',
             'claude-instant',
             'jamba-1-5',
             'command-r-v1',
             'command-r-plus-v1',
-            'nova-canvas', 'nova-reel', 'nova-sonic', 'nova-premier',
+            'nova-canvas', 'nova-reel', 'nova-premier',
+            'sonic',              # speech-to-speech models (Nova Sonic, Nova 2 Sonic, Nova 2.5 Sonic)
+            'rerank',             # search result rerankers, not text generation
             'llama3-2-11b', 'llama3-2-1b', 'llama3-2-3b', 'llama3-2-90b',
             'llama3-1-8b', 'llama3-1-70b',
             'stable-diffusion', 'stability.',
@@ -1251,12 +1364,35 @@ def list_bedrock_models():
             'marengo-embed',
             'twelvelabs',
             'claude-fable',
-            'claude-sonnet-5',
-            'claude-opus-4-7',
-            'claude-opus-4-8',
+            'gpt-oss-safeguard',  # safety classifiers, not text generation
         ]
 
+        # Listed as Legacy in the Bedrock docs while ListFoundationModels still
+        # reports them as ACTIVE. Matched exactly, because a partial match would
+        # also hide newer versions such as minimax-m2.5.
+        legacy_model_ids = {
+            'anthropic.claude-opus-4-5-20251101-v1:0',
+            'deepseek.v3-v1:0',
+            'google.gemma-3-4b-it',
+            'google.gemma-3-12b-it',
+            'google.gemma-3-27b-it',
+            'minimax.minimax-m2',
+            'minimax.minimax-m2.1',
+            'mistral.devstral-2-123b',
+            'mistral.voxtral-mini-3b-2507',
+            'mistral.voxtral-small-24b-2507',
+            'moonshot.kimi-k2-thinking',
+            'nvidia.nemotron-nano-9b-v2',
+            'nvidia.nemotron-nano-12b-v2',
+            'qwen.qwen3-coder-30b-a3b-v1:0',
+            'qwen.qwen3-coder-480b-a35b-v1:0',
+            'zai.glm-4.7',
+            'zai.glm-4.7-flash',
+        }
+
         def _is_excluded(model_id):
+            if model_id in legacy_model_ids:
+                return True
             lower_id = model_id.lower()
             for pattern in excluded_models:
                 if pattern in lower_id:
@@ -1280,7 +1416,14 @@ def list_bedrock_models():
                 'type': 'foundation-model',
             })
 
+        if cross_region:
+            models.extend(_list_cross_region_models(
+                in_region_ids={m['modelId'] for m in models},
+                is_excluded=_is_excluded,
+            ))
+
         models.sort(key=lambda m: (m['providerName'], m['modelName']))
+        _mark_default_model(models, cross_region)
         return jsonify({'models': models})
 
     except Exception as e:
@@ -1348,7 +1491,7 @@ def generate_business_summary():
             findings_text=findings_text,
         )
 
-        response = bedrock_runtime.converse(
+        response = _converse(
             modelId=model_id,
             messages=[{
                 'role': 'user',
@@ -1360,7 +1503,7 @@ def generate_business_summary():
             }
         )
 
-        output_text = response['output']['message']['content'][0]['text']
+        output_text = _response_text(response)
         input_tokens = response.get('usage', {}).get('inputTokens', 0)
         output_tokens = response.get('usage', {}).get('outputTokens', 0)
 
@@ -1447,7 +1590,7 @@ def ask_summary_question():
             findings_text=findings_text,
         )
 
-        response = bedrock_runtime.converse(
+        response = _converse(
             modelId=model_id,
             system=[{'text': system_prompt}],
             messages=[{
@@ -1460,7 +1603,7 @@ def ask_summary_question():
             }
         )
 
-        output_text = response['output']['message']['content'][0]['text']
+        output_text = _response_text(response)
 
         return jsonify({
             'answer': output_text,
@@ -1524,13 +1667,13 @@ def recommend_positions():
             findings_text=findings_text,
         )
 
-        response = bedrock_runtime.converse(
+        response = _converse(
             modelId=model_id,
             messages=[{'role': 'user', 'content': [{'text': prompt}]}],
             inferenceConfig={'maxTokens': 8192, 'temperature': 0.05}
         )
 
-        output_text = response['output']['message']['content'][0]['text']
+        output_text = _response_text(response)
         stop_reason = response.get('stopReason', 'unknown')
         app.logger.debug(f"Recommend positions: stopReason={stop_reason}, output length={len(output_text)}")
 
@@ -1608,14 +1751,14 @@ def ask_positions_question():
             position_reasons=position_reasons,
         )
 
-        response = bedrock_runtime.converse(
+        response = _converse(
             modelId=model_id,
             system=[{'text': system_prompt}],
             messages=[{'role': 'user', 'content': [{'text': question}]}],
             inferenceConfig={'maxTokens': 1024, 'temperature': 0.3}
         )
 
-        output_text = response['output']['message']['content'][0]['text']
+        output_text = _response_text(response)
 
         return jsonify({
             'answer': output_text,

@@ -87,7 +87,7 @@ sequenceDiagram
 
 ---
 
-## Data Flow — Loading a Workload
+## Data Flow: Loading a Workload
 
 When a user selects a workload and lens, four API calls fire in parallel to minimise load time.
 
@@ -137,7 +137,7 @@ sequenceDiagram
 
 ---
 
-## Data Flow — Creating a Milestone
+## Data Flow: Creating a Milestone
 
 ```mermaid
 sequenceDiagram
@@ -208,7 +208,7 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    App["App.js<br/>(state: workload, lens, positions, completedItems,<br/>aiMode, aiModel, aiSummaries, businessSummary)"]
+    App["App.js<br/>(state: workload, lens, positions, completedItems,<br/>aiMode, aiModel, crossRegion, aiSummaries, businessSummary)"]
 
     App --> WS["WorkloadSelector<br/>(list + select workload)"]
     App --> LS["LensSelector<br/>(shown when workload has multiple lenses)"]
@@ -250,21 +250,21 @@ erDiagram
     }
 ```
 
-**plotPositions** — keyed by `questionId`, stores the x/y coordinates on the 600×600 plot:
+**plotPositions**: keyed by `questionId`, stores the x/y coordinates on the 600×600 plot:
 - `staged: true` → circle is in the right-hand staging area (not yet placed)
 - `completed: true` → circle is in the completed zone below the plot
 - `x, y` → pixel coordinates on the plot canvas
 
-**completedItems** — keyed by `{storageKey}-{questionId}`:
-- `completedAt` — ISO timestamp when the item was marked complete
-- `questionId` — the WAFR question ID
-- `questionTitle` — human-readable question title
-- `pillar` — which WA pillar this question belongs to
-- `lensAlias` — which lens this completion belongs to
-- `originalPosition` — the x/y plot position before completion (used to keep the item in its quadrant)
-- `milestoneNumber` — set when the item was locked into a milestone
-- `wasReset` — set when the item was un-completed via "Reset Question"
-- `previouslySelected` — the choices that were selected before completion (used to restore on reset)
+**completedItems**: keyed by `{storageKey}-{questionId}`:
+- `completedAt`: ISO timestamp when the item was marked complete
+- `questionId`: the WAFR question ID
+- `questionTitle`: human-readable question title
+- `pillar`: which WA pillar this question belongs to
+- `lensAlias`: which lens this completion belongs to
+- `originalPosition`: the x/y plot position before completion (used to keep the item in its quadrant)
+- `milestoneNumber`: set when the item was locked into a milestone
+- `wasReset`: set when the item was un-completed via "Reset Question"
+- `previouslySelected`: the choices that were selected before completion (used to restore on reset)
 
 ---
 
@@ -309,7 +309,7 @@ Lambda execution roles are scoped per-function:
 - WAFR write actions restricted to `arn:aws:wellarchitected:*:ACCOUNT:workload/*`
 - DynamoDB scoped to the specific prioritization table
 - KMS scoped to the table encryption key
-- Bedrock runtime scoped to `arn:aws:bedrock:REGION::foundation-model/*`
+- Bedrock runtime scoped to `arn:aws:bedrock:REGION::foundation-model/*` and `arn:aws:bedrock:REGION:ACCOUNT:inference-profile/*`. Foundation models in other Regions can only be invoked through those inference profiles (`bedrock:InferenceProfileArn` condition), for the optional cross-region toggle. Global cross-region inference is denied (`aws:RequestedRegion` equals `unspecified`), so requests stay in the deployment's geography
 - Only the API Lambda can invoke the Async Lambda (no other callers)
 
 ---
@@ -318,16 +318,16 @@ Lambda execution roles are scoped per-function:
 
 | Decision | Rationale |
 |----------|-----------|
-| **Serverless compute** | Lambda scales to zero — no idle cost, no servers to patch |
-| **CloudFront + private S3** | Static frontend served via CDN with OAC — no public bucket |
-| **Cognito invite-only** | No self-signup, admin creates users — suitable for team use |
-| **API Gateway + JWT authorizer** | Auth validated at gateway level — Lambda never sees unauthenticated requests |
-| **Async Lambda for AI** | 15-minute timeout for summary generation — avoids API Gateway 29s limit |
+| **Serverless compute** | Lambda scales to zero, with no idle cost and no servers to patch |
+| **CloudFront + private S3** | Static frontend served via CDN with OAC, so the bucket is never public |
+| **Cognito invite-only** | No self-signup and admin creates users, which suits team use |
+| **API Gateway + JWT authorizer** | Auth validated at gateway level, so Lambda never sees unauthenticated requests |
+| **Async Lambda for AI** | 15-minute timeout for summary generation, avoiding the API Gateway 29s limit |
 | **DynamoDB for state** | Serverless, pay-per-request, KMS encrypted, point-in-time recovery |
 | **Per-lens storage key** | `{workloadId}-{lensAlias}` isolates state between lenses |
 | **Parallel API calls** | Loading a lens fires 4 API calls simultaneously to minimise perceived latency |
 | **Debounced auto-save** | 3-second debounce on drag events prevents excessive DynamoDB writes |
 | **AI Mode via Bedrock** | Uses the Converse API for model-agnostic inference |
-| **Editable prompt templates** | Prompts are plain text files — edit and redeploy to customise AI behaviour |
+| **Editable prompt templates** | Prompts are plain text files. Edit and redeploy to customise AI behaviour |
 | **AI summary caching** | Per-URL and per-workload/lens caching avoids redundant Bedrock calls |
 

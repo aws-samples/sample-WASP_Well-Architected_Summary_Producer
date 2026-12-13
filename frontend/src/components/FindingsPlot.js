@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import { savePrioritization, recommendPositions, askPositionsQuestion } from '../api/wasp-api';
 import { navigateToFinding } from '../utils/navigation';
 import { getStagingPosition } from '../utils/stagingLayout';
-import { getPracticeUrl as resolveUrl } from '../utils/practiceUrls';
+import { getPracticeUrl as resolveUrl, toPillarGuideUrl } from '../utils/practiceUrls';
 import './FindingsPlot.css';
 
 // PLOT_SIZE: width/height of the main 2x2 impact-vs-complexity canvas (px)
@@ -26,7 +26,9 @@ const formatQId = (qid) => {
 // For STEP_URL_LENSES: uses the choice's global index in finding.allChoices to
 // build a step-anchor URL. For other lenses: prefers the choice's own
 // improvementPlan/helpfulResource URL, then falls back to a choice-ID page.
-const getPracticeUrl = (practice, finding, stepIdx) => {
+const getPracticeUrl = (practice, finding, stepIdx) => toPillarGuideUrl(resolvePracticeUrl(practice, finding, stepIdx));
+
+const resolvePracticeUrl = (practice, finding, stepIdx) => {
   const lens = finding.lensAlias || 'wellarchitected';
   if (STEP_URL_LENSES.has(lens)) {
     let version = finding.lensVersion || 'latest';
@@ -567,7 +569,7 @@ function FindingsPlot({ workload, findings: propFindings, setActivePage, plotPos
           <div className="recommend-dialog">
             <h3>Recommend Positions</h3>
             <p>AI will analyse all findings and recommend where each should be positioned on the matrix. This will overwrite all current positions.</p>
-            <p className="ai-disclaimer" style={{ margin: '1rem 0' }}>AI-generated for informational purposes only. Generative AI can make mistakes — please double-check the output.</p>
+            <p className="ai-disclaimer" style={{ margin: '1rem 0' }}>AI-generated for informational purposes only. Generative AI can make mistakes, so please double-check the output.</p>
             <div className="recommend-dialog-actions">
               <button className="btn btn-primary" onClick={handleRecommendPositions}>Confirm</button>
               <button className="btn btn-secondary" onClick={() => setShowRecommendConfirm(false)}>Cancel</button>
@@ -765,7 +767,7 @@ function FindingsPlot({ workload, findings: propFindings, setActivePage, plotPos
       {positionReasons && aiMode && (
         <div className="section positions-qa-section">
           <h3>Ask about the recommendations</h3>
-          <p className="ai-disclaimer">AI-generated for informational purposes only. Generative AI can make mistakes — please double-check the output.</p>
+          <p className="ai-disclaimer">AI-generated for informational purposes only. Generative AI can make mistakes, so please double-check the output.</p>
           <div className="qa-history">
             {posQaHistory.map((item, i) => (
               <div key={i} className={`qa-bubble qa-${item.type}`}>

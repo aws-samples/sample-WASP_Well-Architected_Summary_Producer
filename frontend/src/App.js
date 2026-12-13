@@ -27,6 +27,7 @@ function App() {
   const [completedItems, setCompletedItems] = useState({});
   const [aiMode, setAiMode] = useState(false);
   const [aiModel, setAiModel] = useState('');
+  const [crossRegion, setCrossRegion] = useState(false);
   const [bedrockModels, setBedrockModels] = useState([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelsError, setModelsError] = useState(null);
@@ -41,25 +42,37 @@ function App() {
     checkAuth();
   }, []);
 
+  // Loads the model list and selects the default model for the current
+  // Cross-Region setting (the first model if the backend marks none as default).
+  const loadModels = async (useCrossRegion) => {
+    setLoadingModels(true);
+    setModelsError(null);
+    try {
+      const data = await listBedrockModels(useCrossRegion);
+      const models = data.models || [];
+      setBedrockModels(models);
+      const defaultModel = models.find(m => m.isDefault) || models[0];
+      setAiModel(defaultModel?.modelId || '');
+    } catch (err) {
+      console.error('Failed to load Bedrock models:', err);
+      setModelsError(err.details || err.message || 'Failed to load models');
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
   const handleAiToggle = async () => {
     const newMode = !aiMode;
     setAiMode(newMode);
     if (newMode) {
-      setLoadingModels(true);
-      setModelsError(null);
-      try {
-        const data = await listBedrockModels();
-        setBedrockModels(data.models || []);
-        if (data.models?.length > 0) {
-          setAiModel(data.models[0].modelId);
-        }
-      } catch (err) {
-        console.error('Failed to load Bedrock models:', err);
-        setModelsError(err.details || err.message || 'Failed to load models');
-      } finally {
-        setLoadingModels(false);
-      }
+      await loadModels(crossRegion);
     }
+  };
+
+  const handleCrossRegionToggle = async () => {
+    const newValue = !crossRegion;
+    setCrossRegion(newValue);
+    await loadModels(newValue);
   };
 
   const checkAuth = async () => {
@@ -317,27 +330,40 @@ function App() {
               <span className="toggle-knob" />
             </button>
             {aiMode && (
-              <select
-                className="model-selector"
-                value={aiModel}
-                onChange={(e) => setAiModel(e.target.value)}
-                disabled={loadingModels}
-                aria-label="Select Bedrock model"
-              >
-                {loadingModels ? (
-                  <option>Loading models...</option>
-                ) : modelsError ? (
-                  <option>Error: {modelsError}</option>
-                ) : bedrockModels.length === 0 ? (
-                  <option>No models available</option>
-                ) : (
-                  bedrockModels.map(m => (
-                    <option key={m.modelId} value={m.modelId}>
-                      {m.providerName} — {m.modelName}
-                    </option>
-                  ))
-                )}
-              </select>
+              <>
+                <span className="ai-mode-label">Cross-Region</span>
+                <button
+                  className={`toggle-switch ${crossRegion ? 'active' : ''}`}
+                  onClick={handleCrossRegionToggle}
+                  disabled={loadingModels}
+                  aria-pressed={crossRegion}
+                  aria-label="Toggle cross-region inference"
+                  title="Also show models that are only available through cross-region inference. Requests to those models may be processed in other AWS Regions in the same geography."
+                >
+                  <span className="toggle-knob" />
+                </button>
+                <select
+                  className="model-selector"
+                  value={aiModel}
+                  onChange={(e) => setAiModel(e.target.value)}
+                  disabled={loadingModels}
+                  aria-label="Select Bedrock model"
+                >
+                  {loadingModels ? (
+                    <option>Loading models...</option>
+                  ) : modelsError ? (
+                    <option>Error: {modelsError}</option>
+                  ) : bedrockModels.length === 0 ? (
+                    <option>No models available</option>
+                  ) : (
+                    bedrockModels.map(m => (
+                      <option key={m.modelId} value={m.modelId}>
+                        {m.providerName}: {m.modelName}{m.type === 'inference-profile' ? ' (cross-region)' : ''}{m.isDefault ? ' (default)' : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </>
             )}
           </div>
         </div>
@@ -356,7 +382,7 @@ function App() {
       ) : lensData ? (
         <div className="workload-view">
           <div className="workload-header">
-            <h2>{selectedWorkload.workloadName}{selectedWorkload.lenses && selectedWorkload.lenses.length > 1 ? ` — ${lensData.lensName}` : ''}</h2>
+            <h2>{selectedWorkload.workloadName}{selectedWorkload.lenses && selectedWorkload.lenses.length > 1 ? `: ${lensData.lensName}` : ''}</h2>
             <div>
               {selectedWorkload.lenses && selectedWorkload.lenses.length > 1 && (
                 <button 

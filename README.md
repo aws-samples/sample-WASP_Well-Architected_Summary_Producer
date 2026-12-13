@@ -1,4 +1,4 @@
-# WASP — Well-Architected Summary Producer 🐝
+# WASP: Well-Architected Summary Producer 🐝
 
 WASP (Well-Architected Summary Producer) is an interactive sample tool for every step following an AWS Well-Architected Framework Review (WAFR). Prioritise findings, get AI recommendations, ask questions, and track your entire post-review remediation journey from a UI that persists your updates. Use it independently or together with your AWS Solutions Architect.
 
@@ -17,7 +17,7 @@ WASP is designed as an interactive prioritization tool and tracker following the
 - **Auth**: Amazon Cognito User Pool with Hosted UI (invite-only)
 - **State**: Amazon DynamoDB (AWS KMS-encrypted, pay-per-request)
 - **AI**: Amazon Bedrock Converse API (optional, on-demand models)
-- **Infra**: AWS CDK (TypeScript) — single-command deployment
+- **Infra**: AWS CDK (TypeScript) with single-command deployment
 
 > **Note**: Amazon Cognito is used in this sample. For production workloads, consider integrating with your organisation's identity provider via SAML or OIDC federation.
 
@@ -38,8 +38,8 @@ For detailed architecture diagrams, see the [Architecture Guide](docs/ARCHITECTU
 | Python | 3.10+ | `python3 --version` |
 | AWS CDK | 2.x | `npx cdk --version` |
 | AWS CLI | 2.x | `aws --version` |
-| Docker | — | `docker --version` |
-| AWS credentials | — | `aws sts get-caller-identity` |
+| Docker | Any | `docker --version` |
+| AWS credentials | N/A | `aws sts get-caller-identity` |
 
 You also need at least one workload in the [AWS Well-Architected Tool](https://console.aws.amazon.com/wellarchitected/).
 

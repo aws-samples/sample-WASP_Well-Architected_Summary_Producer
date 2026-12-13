@@ -75,7 +75,7 @@ async function pollJob(jobId, { interval = 3000, maxAttempts = 200 } = {}) {
             throw new WASPApiError(
                 data.result?.error || 'Async operation failed',
                 500,
-                data.result?.type
+                data.result?.error
             );
         }
         // Still PROCESSING — continue polling
@@ -242,9 +242,12 @@ export { WASPApiError };
 // ============================================================================
 
 // Fetches available Bedrock on-demand foundation models from the user's account.
-// Returns { models: [...] } with modelId, modelName, providerName, etc.
-export async function listBedrockModels() {
-    const response = await fetch(`${getApiBaseUrl()}/bedrock/models`, { headers: authHeaders() });
+// With crossRegion, also includes models only available through a geographic
+// cross-region inference profile (type 'inference-profile').
+// Returns { models: [...] } with modelId, modelName, providerName, type.
+export async function listBedrockModels(crossRegion = false) {
+    const query = crossRegion ? '?crossRegion=true' : '';
+    const response = await fetch(`${getApiBaseUrl()}/bedrock/models${query}`, { headers: authHeaders() });
     return handleResponse(response);
 }
 
