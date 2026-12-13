@@ -1,6 +1,7 @@
 import React from 'react';
 import './ImprovementPlan.css';
 import { navigateToPrioritiseFinding } from '../utils/navigation';
+import { toPillarGuideUrl } from '../utils/practiceUrls';
 
 // Lenses that use the wa.aws.amazon.com step-anchor URL scheme rather than
 // the docs.aws.amazon.com page-per-question scheme.
@@ -124,7 +125,9 @@ function ImprovementPlan({ findings = [], setActivePage, aiSummaries = {} }) {
   // build a step-anchor URL so each practice links to its specific step.
   // For other lenses: prefers the choice's own improvementPlan/helpfulResource URL,
   // then falls back to a choice-ID page, then the question URL.
-  const getPracticeUrl = (practice, finding, stepIndex) => {
+  const getPracticeUrl = (practice, finding, stepIndex) => toPillarGuideUrl(resolvePracticeUrl(practice, finding, stepIndex));
+
+  const resolvePracticeUrl = (practice, finding, stepIndex) => {
     const lens = finding.lensAlias || 'wellarchitected';
     if (STEP_URL_LENSES.has(lens)) {
       const allChoices = finding.allChoices || [];

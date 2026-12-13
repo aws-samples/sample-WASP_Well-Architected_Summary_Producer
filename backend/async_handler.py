@@ -88,7 +88,8 @@ def _handle_generate_summary(event):
         )
         result = response.get_json()
         if response.status_code != 200:
-            raise Exception(f"Flask route returned {response.status_code}: {result}")
+            detail = (result.get('details') or result.get('error')) if isinstance(result, dict) else None
+            raise Exception(detail or f"Flask route returned {response.status_code}")
         return result
 
 
@@ -110,5 +111,6 @@ def _handle_recommend_positions(event):
         )
         result = response.get_json()
         if response.status_code != 200:
-            raise Exception(f"Flask route returned {response.status_code}: {result}")
+            detail = (result.get('details') or result.get('error')) if isinstance(result, dict) else None
+            raise Exception(detail or f"Flask route returned {response.status_code}")
         return result

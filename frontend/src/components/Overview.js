@@ -292,8 +292,8 @@ function Overview({ workload, findings = [], setActivePage, aiMode = false, aiMo
               {summaryLoading ? 'Generating...' : businessSummary ? 'Regenerate' : 'Generate Summary'}
             </button>
           </div>
-          <p className="ai-disclaimer">AI-generated for informational purposes only. Generative AI can make mistakes — please double-check the output.</p>
-          <p className="ai-disclaimer">Generating also creates up to 20 best practice summaries on the Improvement Plan tab, prioritised by high risk findings first. These are cached — for example, if there are 25 items, the first run summarises 20, the second run summarises the remaining 5, and subsequent runs use the cache instantly. The first run may take up to 5 minutes. The business summary itself is also saved and loads automatically on return — click Regenerate to overwrite it with a fresh version.</p>
+          <p className="ai-disclaimer">AI-generated for informational purposes only. Generative AI can make mistakes, so please double-check the output.</p>
+          <p className="ai-disclaimer">Generating also creates up to 20 best practice summaries on the Improvement Plan tab, prioritised by high risk findings first. These are cached. For example, if there are 25 items, the first run summarises 20, the second run summarises the remaining 5, and subsequent runs use the cache instantly. The first run may take up to 5 minutes. The business summary itself is also saved and loads automatically on return. Click Regenerate to overwrite it with a fresh version.</p>
           {summaryLoading && (
             <div className="summary-loading">
               <div className="summary-spinner" />

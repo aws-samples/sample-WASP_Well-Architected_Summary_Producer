@@ -436,14 +436,14 @@ function ImplementationPlan({ workload, findings: propFindings, setActivePage, p
               style={{ color: '#d13212' }}
             >
               {completedItem?.previouslySelected?.length > 0
-                ? '🔄 Reset Question — revert to previous answers'
-                : '🔄 Reset Question — mark none of the best practices apply to this question'}
+                ? '🔄 Reset Question: revert to previous answers'
+                : '🔄 Reset Question: mark none of the best practices apply to this question'}
             </button>
           </div>
         )}
         {pendingResets[finding.questionId] && (
           <div style={{ marginTop: '0.5rem', color: '#d13212', fontStyle: 'italic' }}>
-            ⏳ Queued for reset — click Create Milestone to apply
+            ⏳ Queued for reset: click Create Milestone to apply
             <button 
               className="btn-link"
               onClick={() => handleUndoReset(finding.questionId)}

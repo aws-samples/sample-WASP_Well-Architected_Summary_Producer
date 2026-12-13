@@ -83,7 +83,7 @@ export class WaspStack extends cdk.Stack {
     NagSuppressions.addStackSuppressions(this, [
       { id: 'AwsSolutions-L1', reason: 'Python 3.12 is the latest stable runtime supported by CDK bundling. The BucketDeployment Lambda uses a CDK-managed runtime that cannot be overridden.' },
       { id: 'AwsSolutions-IAM4', reason: 'AWSLambdaBasicExecutionRole is required for CloudWatch Logs. Custom log policies add complexity without security benefit for a sample.' },
-      { id: 'AwsSolutions-IAM5', reason: 'Wildcard resources are used for: (1) Bedrock foundation models which cannot be known in advance, (2) WAFR workloads scoped to the account, (3) S3 bucket deploy operations managed by CDK, (4) KMS operations required by DynamoDB grant methods.' },
+      { id: 'AwsSolutions-IAM5', reason: 'Wildcard resources are used for: (1) Bedrock foundation models and inference profiles which cannot be known in advance (cross-Region model access is limited to calls made through inference profiles in this account and deployment Region), (2) WAFR workloads scoped to the account, (3) S3 bucket deploy operations managed by CDK, (4) KMS operations required by DynamoDB grant methods.' },
       { id: 'AwsSolutions-COG8', reason: 'Cognito Plus tier is set via CfnResource override (UserPoolTier: PLUS). CDK-nag cannot detect escape-hatch properties.' },
       { id: 'AwsSolutions-CFR1', reason: 'Geo restrictions not required for a sample. Users can add restrictions for their specific deployment region.' },
       { id: 'AwsSolutions-CFR2', reason: 'Documented as a recommendation for implementation.' },

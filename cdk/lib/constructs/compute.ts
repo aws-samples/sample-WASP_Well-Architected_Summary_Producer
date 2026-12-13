@@ -47,6 +47,7 @@ export class ComputeConstruct extends Construct {
       effect: iam.Effect.ALLOW,
       actions: [
         'bedrock:ListFoundationModels',
+        'bedrock:ListInferenceProfiles',
       ],
       resources: ['*'],
     });
@@ -60,7 +61,34 @@ export class ComputeConstruct extends Construct {
       ],
       resources: [
         `arn:aws:bedrock:${cdk.Aws.REGION}::foundation-model/*`,
+        `arn:aws:bedrock:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:inference-profile/*`,
       ],
+    });
+
+    // Cross-region inference: a profile call is also authorised against the
+    // foundation model in whichever Region Bedrock routes it to. Only allowed
+    // when the call comes through one of this account's profiles in this Region.
+    const bedrockCrossRegionPolicy = new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['bedrock:InvokeModel'],
+      resources: ['arn:aws:bedrock:*::foundation-model/*'],
+      conditions: {
+        StringLike: {
+          'bedrock:InferenceProfileArn': `arn:aws:bedrock:${cdk.Aws.REGION}:${cdk.Aws.ACCOUNT_ID}:inference-profile/*`,
+        },
+      },
+    });
+
+    // Block global cross-region inference so requests stay in the deployment's
+    // geography. Global routing is the only case where the requested Region is
+    // "unspecified" (see Bedrock "Prerequisites for inference profiles").
+    const bedrockDenyGlobalPolicy = new iam.PolicyStatement({
+      effect: iam.Effect.DENY,
+      actions: ['bedrock:InvokeModel*'],
+      resources: ['*'],
+      conditions: {
+        StringEquals: { 'aws:RequestedRegion': 'unspecified' },
+      },
     });
 
     const stsPolicy = new iam.PolicyStatement({
@@ -142,6 +170,8 @@ export class ComputeConstruct extends Construct {
     this.apiFunction.addToRolePolicy(wafrWritePolicy);
     this.apiFunction.addToRolePolicy(bedrockPolicy);
     this.apiFunction.addToRolePolicy(bedrockRuntimePolicy);
+    this.apiFunction.addToRolePolicy(bedrockCrossRegionPolicy);
+    this.apiFunction.addToRolePolicy(bedrockDenyGlobalPolicy);
     this.apiFunction.addToRolePolicy(stsPolicy);
 
     // Async function: WAFR read (for summary generation), Bedrock (for AI inference), DynamoDB (for job status)
@@ -149,6 +179,8 @@ export class ComputeConstruct extends Construct {
     this.asyncFunction.addToRolePolicy(wafrReadPolicy);
     this.asyncFunction.addToRolePolicy(bedrockPolicy);
     this.asyncFunction.addToRolePolicy(bedrockRuntimePolicy);
+    this.asyncFunction.addToRolePolicy(bedrockCrossRegionPolicy);
+    this.asyncFunction.addToRolePolicy(bedrockDenyGlobalPolicy);
 
     // Grant API function permission to invoke Async function
     this.asyncFunction.grantInvoke(this.apiFunction);
